@@ -1,54 +1,106 @@
-# foto_tool — Specificații proiect
+# foto_tool — Project Specification
 
-## Scop
-Unealtă desktop (Windows) pentru vizualizarea și editarea datelor EXIF din fișiere JPEG.
-Permite editarea individuală a unui fișier sau editarea în bulk a unui folder întreg.
+## Purpose
+A Windows desktop application for viewing and editing EXIF metadata embedded in JPEG image files.
+Supports both individual file editing and bulk editing across an entire folder.
 
 ## Input
-- Cale către un fișier `.jpg` / `.jpeg` individual
-- Cale către un folder (procesează toate JPEG-urile din el, non-recursiv)
+- Path to a single `.jpg` / `.jpeg` file
+- Path to a folder (processes all JPEG files found directly inside it, non-recursive)
 
 ## Output
-- Copie a fișierului original cu sufixul `_edited` (ex: `foto.jpg` → `foto_edited.jpg`)
-- Originalul rămâne nemodificat
+- A copy of the original file with the `_edited` suffix (e.g. `photo.jpg` → `photo_edited.jpg`)
+- The original file is never modified
 
-## Interfață
-GUI desktop cu **Tkinter** (inclusă în Python, fără dependențe externe pentru UI).
+## Supported Format
+- **JPEG / JPG** — full EXIF read and write
+- RAW, PNG, and other formats are out of scope
 
-### Funcționalități UI:
-- Selector de fișier / folder (file dialog)
-- Tabel cu toate câmpurile EXIF disponibile și valorile lor curente
-- Editare individuală: modifici un câmp pentru fișierul selectat
-- Editare bulk: selectezi mai multe fișiere și aplici același câmp tuturor
-- Buton Save / Apply
+## Python Modules
 
-## Module Python
-
-| Modul | Rol | Instalare |
+| Module | Role | Install |
 |---|---|---|
-| `tkinter` | GUI | built-in |
-| `Pillow` | Deschidere imagini, citire EXIF de bază | `pip install Pillow` |
-| `piexif` | Citire și scriere completă EXIF în JPEG | `pip install piexif` |
+| `tkinter` | GUI framework | built-in |
+| `Pillow` | Image I/O, writing JPEG with new EXIF bytes | `pip install Pillow` |
+| `piexif` | Full EXIF read/write for JPEG | `pip install piexif` |
+| `tkintermapview` | Embedded interactive map widget (OpenStreetMap) | `pip install tkintermapview` |
 
-## Structură fișiere
+## File Structure
 
 ```
 foto_tool/
-├── description.md       # acest fișier
-├── requirements.txt     # dependențe pip
-├── main.py              # entry point, lansează aplicația
-├── app.py               # logica principală Tkinter (fereastră, layout)
-└── exif_handler.py      # citire / scriere EXIF (izolat de UI)
+├── description.md        # this file (English)
+├── description_ro.md     # same content in Romanian
+├── requirements.txt      # pip dependencies
+├── main.py               # entry point — launches the app
+├── app.py                # Tkinter UI logic (window, layout, events)
+└── exif_handler.py       # EXIF read/write logic, GPS helpers (no UI dependency)
 ```
 
-## Format suportat
-- **JPEG / JPG** — citire și scriere EXIF completă
-- Alte formate: excluse din scope
+## EXIF Fields
+All known EXIF tags are displayed, even if absent from the file (shown in grey).
+Fields are grouped into standard IFD sections: `0th` (image), `Exif` (photo), `GPS`, `Interop`, `1st`.
+Tag names and IDs are resolved dynamically via `piexif` IFD objects.
 
-## Câmpuri EXIF
-Toate câmpurile disponibile în fișier, citite dinamic cu `piexif`.
-Grupate pe categorii standard: `Image`, `Photo`, `GPS`, `Interop`.
+---
 
-## Limitări cunoscute
-- Nu suportă fișiere RAW
-- La editare bulk, fiecare fișier din folder primește copia `_edited`
+## Interface
+
+The application window is divided into three areas:
+
+### Top Bar
+- **"Deschide fișier"** — opens a file picker dialog filtered to JPEG files; loads a single file
+- **"Deschide folder"** — opens a folder picker; scans for all JPEG files inside (non-recursive)
+- Current path label showing the active file or folder
+
+### Left Panel — File List
+A scrollable listbox showing the filenames of all loaded JPEG files.
+- Supports **multi-selection** (Ctrl+click, Shift+click)
+- Clicking a file loads its EXIF data in the right panel
+- Selecting multiple files updates the GPS map to show all their locations simultaneously
+
+### Right Panel — Tabbed View
+
+#### Tab 1: "Câmpuri EXIF" (EXIF Fields)
+A four-column table:
+
+| Column | Description |
+|---|---|
+| Grup | IFD group the tag belongs to (`0th`, `Exif`, `GPS`, etc.) |
+| Tag | Human-readable tag name (e.g. `DateTime`, `GPSLatitude`) |
+| Valoare curentă | Current value read from the file (empty if tag is absent) |
+| Valoare nouă | Editable field — double-click to enter a new value |
+
+- **Double-click** on the "Valoare nouă" cell to open an inline text editor
+- Press **Enter** or click away to confirm; **Escape** to cancel
+- Tags with no current value are shown in grey — they can still be filled in to add new metadata
+
+#### Tab 2: "Locație GPS" (GPS Location)
+An interactive map powered by `tkintermapview` (OpenStreetMap tiles, requires internet).
+
+**Single file selected:**
+- If the file has GPS data → the map centers on the location and places a marker
+- If the file has no GPS data → the map defaults to a view of Romania with a prompt to set a location
+
+**Multiple files selected:**
+- A marker is placed for each file that has GPS coordinates, labelled with the filename
+- The map auto-fits its bounding box to show all markers at once
+- A counter shows how many of the selected files have GPS (e.g. `3 / 7 cu GPS`)
+
+**Setting a location manually:**
+- Click anywhere on the map to place a "Locație nouă" marker
+- The coordinates are shown in the info bar and marked as unsaved
+- This location will be written to the EXIF of any file saved afterwards
+
+**"Șterge locație setată"** button — removes the manually placed marker and restores the original file markers.
+
+### Bottom Bar
+- Status label — shows current file info, save results, or GPS state
+- **"Salvează (fișier selectat)"** — writes the pending changes (EXIF edits + GPS if set) to a `_edited` copy of the currently active file
+- **"Salvează bulk (toate fișierele)"** — applies the same pending changes to every file in the loaded list, creating a `_edited` copy of each
+
+## Known Limitations
+- Does not support RAW files
+- Map tiles require an active internet connection
+- Bulk save applies the same GPS location to all files (intentional for batch geo-tagging)
+- Writing complex EXIF types (multi-rational GPS tuples) via the text editor is not validated — use the map tab for GPS instead

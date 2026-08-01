@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import os
+from PIL import ImageTk
 from exif_handler import read_exif, write_exif, get_jpeg_files, get_gps_coordinates
 
 try:
@@ -17,7 +18,7 @@ class FotoToolApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("foto_tool — EXIF Editor")
-        self.geometry("1100x660")
+        self.geometry("1380x680")
         self.resizable(True, True)
 
         self._files = []
@@ -27,6 +28,8 @@ class FotoToolApp(tk.Tk):
         self._iid_to_key = {}
         self._gps_pending = None     # (lat, lon) set via map click
         self._map_markers = []       # toate markerele active pe hartă
+        self._preview_photo = None   # referință ImageTk (să nu fie garbage collected)
+        self._resize_job = None
 
         self._build_ui()
 
@@ -56,7 +59,12 @@ class FotoToolApp(tk.Tk):
         self._file_listbox.bind("<<ListboxSelect>>", self._on_file_select)
 
         right = tk.Frame(main)
-        main.add(right, minsize=600)
+        main.add(right, minsize=500)
+
+        # Panou previzualizare imagine — în dreapta tab-urilor
+        preview_frame = tk.Frame(main, bg="#2b2b2b", width=280)
+        main.add(preview_frame, minsize=150)
+        self._build_preview_panel(preview_frame)
 
         self._notebook = ttk.Notebook(right)
         self._notebook.pack(fill=tk.BOTH, expand=True)
@@ -131,6 +139,13 @@ class FotoToolApp(tk.Tk):
         self._map.set_zoom(DEFAULT_MAP_ZOOM)
         self._map.add_left_click_map_command(self._on_map_click)
 
+    def _build_preview_panel(self, parent):
+        tk.Label(parent, text="Previzualizare", font=("Segoe UI", 9, "bold"),
+                 bg="#2b2b2b", fg="#cccccc").pack(anchor="w", padx=6, pady=(4, 2))
+        self._preview_label = tk.Label(parent, bg="#2b2b2b", cursor="crosshair")
+        self._preview_label.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
+        self._preview_label.bind("<Configure>", self._on_preview_resize)
+
     # ── File selection ────────────────────────────────────────────────────────
 
     def _open_file(self):
@@ -173,6 +188,7 @@ class FotoToolApp(tk.Tk):
 
     def _load_exif(self, filepath):
         self._current_file = filepath
+        self._load_preview(filepath)
         self._pending_changes = {}
         self._gps_pending = None
         self._exif_rows = read_exif(filepath)
@@ -197,6 +213,33 @@ class FotoToolApp(tk.Tk):
         self._status_var.set(
             f"{filled} câmpuri cu valoare / {len(self._exif_rows)} totale — {os.path.basename(filepath)}"
         )
+
+    # ── Image preview ─────────────────────────────────────────────────────────
+
+    def _load_preview(self, filepath):
+        self._current_file = filepath
+        self._render_preview()
+
+    def _on_preview_resize(self, _event):
+        if self._resize_job:
+            self.after_cancel(self._resize_job)
+        self._resize_job = self.after(80, self._render_preview)
+
+    def _render_preview(self):
+        if not self._current_file:
+            return
+        w = self._preview_label.winfo_width()
+        h = self._preview_label.winfo_height()
+        if w < 2 or h < 2:
+            return
+        try:
+            from PIL import Image
+            img = Image.open(self._current_file)
+            img.thumbnail((w, h), Image.LANCZOS)
+            self._preview_photo = ImageTk.PhotoImage(img)
+            self._preview_label.config(image=self._preview_photo)
+        except Exception:
+            self._preview_label.config(image="")
 
     # ── Map ───────────────────────────────────────────────────────────────────
 
